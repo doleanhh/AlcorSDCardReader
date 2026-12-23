@@ -86,7 +86,7 @@ LICENSE                     MIT license
 **Ported the configuration to another machine?** That's valuable even if it isn't ready to merge.
 
 - Open a [reader report](https://github.com/doleanhh/AlcorSDCardReader/issues/new/choose) with the exact machine, USB/SCSI identity, macOS build, and validation results.
-- For a **mergeable configuration**, fork the repository, put your machine-specific profile or documentation on a new branch, and open a pull request using the [PR template](.github/PULL_REQUEST_TEMPLATE.md). Keep the original verified machine configuration intact.
+- For a **mergeable configuration**, follow the [step-by-step PR guide](docs/SUBMITTING_A_PR.md), then open a pull request using the [PR template](.github/PULL_REQUEST_TEMPLATE.md). Keep the original verified machine configuration intact.
 - Remove serial numbers, SMBIOS/MLB values, UUIDs, usernames, and unrelated EFI contents before sharing anything. **Do not upload a complete EFI folder.**
 
 Maintainer-reviewed profiles should distinguish **reported**, **experimental**, and **verified** evidence. See [CONTRIBUTING.md](CONTRIBUTING.md) for the complete requirements.
