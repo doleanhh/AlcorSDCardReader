@@ -1,21 +1,16 @@
 /*
  * SSDT-SDCR.dsl
  *
- * Test-machine ACPI companion for AlcorSDCardReader.kext.
+ * ACPI companion for the original ASUS VivoBook M513UA-EJ710W setup.
  *
- * This table is specific to the ACPI namespace shown below. It adds an SRST
- * no-op because the Apple card-reader stack expects SRST or SPWR for a reader
- * mapped as an internal USB port. A no-op is appropriate only when the slot
- * needs no power or reset sequencing. Do not install this table blindly on
- * another computer or over an existing method.
+ * SRST is a no-op for this tested internal USB slot. It performs no reset
+ * or power sequencing and must never replace a real firmware method.
  *
- * Keep this scope in sync with the `acpi-path` value supplied through that
- * machine's OpenCore DeviceProperties. For another machine, inspect its ACPI
- * tree, check for existing methods, confirm the required hardware behavior,
- * then compile a machine-specific AML.
+ * Porting: inspect the target ACPI namespace, check for existing SRST/SPWR
+ * methods, confirm hardware requirements, and match the scope to OpenCore's
+ * per-machine acpi-path before compiling a separate table.
  *
- * Build with ACPICA iasl:
- *     iasl -ve SSDT-SDCR.dsl
+ * Build: iasl -ve SSDT-SDCR.dsl
  */
 
 DefinitionBlock ("", "SSDT", 2, "ACDT", "SDCRDR", 0x00000000)
