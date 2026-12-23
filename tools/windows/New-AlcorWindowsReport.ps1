@@ -1,3 +1,6 @@
+# Read-only PnP inventory and optional OpenCore reference fragment.
+# Compatible with Windows PowerShell 5.1 and PowerShell 7 on Windows.
+
 [CmdletBinding()]
 param(
     [string]$OutputPath = (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Alcor-Windows-Report.md'),
@@ -8,10 +11,12 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-function Get-PnpData {
+function Get-PnpPropertyData {
     param(
-        [Parameter(Mandatory = $true)][string]$InstanceId,
-        [Parameter(Mandatory = $true)][string]$KeyName
+        [Parameter(Mandatory = $true)]
+        [string]$InstanceId,
+        [Parameter(Mandatory = $true)]
+        [string]$KeyName
     )
 
     try {
@@ -24,7 +29,10 @@ function Get-PnpData {
 }
 
 function Convert-LocationPathToOpenCorePath {
-    param([Parameter(Mandatory = $true)][string]$LocationPath)
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$LocationPath
+    )
 
     $pciPart = ($LocationPath -split '#USBROOT\(', 2)[0]
     $rootMatch = [regex]::Match($pciPart, '(?:^|#)PCIROOT\((?<root>[0-9A-Fa-f]+)\)')
@@ -47,7 +55,10 @@ function Convert-LocationPathToOpenCorePath {
 }
 
 function ConvertTo-MarkdownCell {
-    param([AllowNull()][string]$Value)
+    param(
+        [AllowNull()]
+        [string]$Value
+    )
 
     if ([string]::IsNullOrWhiteSpace($Value)) {
         return 'Not reported'
@@ -56,11 +67,15 @@ function ConvertTo-MarkdownCell {
     return (($Value -replace '[\r\n]+', ' ') -replace '\|', '\|')
 }
 
-function Escape-XmlText {
-    param([Parameter(Mandatory = $true)][string]$Value)
+function ConvertTo-EscapedXmlText {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Value
+    )
     return [System.Security.SecurityElement]::Escape($Value)
 }
 
+# Validate dependencies and optional user-supplied paths before collecting data.
 if (-not (Get-Command Get-PnpDevice -ErrorAction SilentlyContinue) -or
     -not (Get-Command Get-PnpDeviceProperty -ErrorAction SilentlyContinue)) {
     throw 'The PnpDevice PowerShell cmdlets are unavailable. Run this script in Windows PowerShell 5.1 or PowerShell 7 on Windows with the PnpDevice module available.'
@@ -74,6 +89,7 @@ if ($PciDevicePath -and $PciDevicePath -notmatch '^PciRoot\(0x[0-9A-Fa-f]+\)(/Pc
     throw 'PciDevicePath must use OpenCore format, for example PciRoot(0x0)/Pci(0x14,0x0).'
 }
 
+# Discover present readers and xHCI controller candidates.
 $devices = @(Get-PnpDevice -PresentOnly -ErrorAction Stop)
 $alcorReaders = [System.Collections.Generic.List[object]]::new()
 $xhciControllers = [System.Collections.Generic.List[object]]::new()
@@ -91,19 +107,15 @@ foreach ($device in $devices) {
         continue
     }
 
-    $hardwareIds = @(Get-PnpData -InstanceId $instanceId -KeyName 'DEVPKEY_Device_HardwareIds' |
+    $hardwareIds = @(Get-PnpPropertyData -InstanceId $instanceId -KeyName 'DEVPKEY_Device_HardwareIds' |
         Where-Object { $_ -is [string] -and -not [string]::IsNullOrWhiteSpace($_) })
 
     $usbAlcorIds = @($hardwareIds | Where-Object { $_ -match '^USB\\VID_058F&PID_([0-9A-Fa-f]{4})' })
     if ($usbAlcorIds.Count -gt 0 -or $isXhciCandidate) {
-        $locationPaths = @(Get-PnpData -InstanceId $instanceId -KeyName 'DEVPKEY_Device_LocationPaths' |
+        $locationPaths = @(Get-PnpPropertyData -InstanceId $instanceId -KeyName 'DEVPKEY_Device_LocationPaths' |
             Where-Object { $_ -is [string] -and -not [string]::IsNullOrWhiteSpace($_) })
-    }
-    else {
-        $locationPaths = @()
-    }
 
-    if ($usbAlcorIds.Count -gt 0) {
+        # Resolve candidate paths once for devices matching either category.
         $pciPaths = [System.Collections.Generic.List[string]]::new()
         foreach ($locationPath in $locationPaths) {
             $openCorePath = Convert-LocationPathToOpenCorePath -LocationPath $locationPath
@@ -111,7 +123,9 @@ foreach ($device in $devices) {
                 $pciPaths.Add($openCorePath)
             }
         }
+    }
 
+    if ($usbAlcorIds.Count -gt 0) {
         $alcorReaders.Add([pscustomobject]@{
             Name = $friendlyName
             Status = [string]$device.Status
@@ -121,14 +135,6 @@ foreach ($device in $devices) {
     }
 
     if ($isXhciCandidate) {
-        $pciPaths = [System.Collections.Generic.List[string]]::new()
-        foreach ($locationPath in $locationPaths) {
-            $openCorePath = Convert-LocationPathToOpenCorePath -LocationPath $locationPath
-            if ($openCorePath -and -not $pciPaths.Contains($openCorePath)) {
-                $pciPaths.Add($openCorePath)
-            }
-        }
-
         $xhciControllers.Add([pscustomobject]@{
             Name = $friendlyName
             HardwareIds = $hardwareIds
@@ -137,6 +143,7 @@ foreach ($device in $devices) {
     }
 }
 
+# System information is best-effort; keep the report usable if CIM fails.
 $systemModel = 'Not reported'
 $windowsVersion = 'Not reported'
 try {
@@ -147,14 +154,19 @@ try {
         $systemModel = $modelParts -join ' '
     }
 }
-catch { }
+catch {
+    # Retain the fallback value if the query is unavailable.
+}
 
 try {
     $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
     $windowsVersion = '{0} (version {1}, build {2})' -f $os.Caption, $os.Version, $os.BuildNumber
 }
-catch { }
+catch {
+    # Retain the fallback value if the query is unavailable.
+}
 
+# Prefer an explicit PCI path; otherwise require one unique reader path.
 $readerPciPaths = @($alcorReaders | ForEach-Object { $_.PciPaths } | Where-Object { $_ } | Sort-Object -Unique)
 $selectedPciPath = $null
 if ($PciDevicePath) {
@@ -170,6 +182,7 @@ if (-not [System.IO.Directory]::Exists($outputDirectory)) {
     [void][System.IO.Directory]::CreateDirectory($outputDirectory)
 }
 
+# Build the report in a stable order before writing to disk.
 $reportLines = [System.Collections.Generic.List[string]]::new()
 $reportLines.Add('# Alcor Reader Windows Preflight Report')
 $reportLines.Add('')
@@ -226,10 +239,11 @@ $reportLines.Add('- Windows PnP data does not establish the macOS `IOACPIPlane` 
 $reportLines.Add('- Only Alcor AU6366 (`058F:6366`) has a verified profile in this repository. Other VID 058F devices are candidates for community investigation, not confirmed compatible models.')
 $reportLines.Add('')
 
+# Only generate a reference plist when both required paths are available.
 $fragmentPath = $null
 if ($AcpiPath -and $selectedPciPath) {
-    $escapedAcpiPath = Escape-XmlText $AcpiPath
-    $escapedPciPath = Escape-XmlText $selectedPciPath
+    $escapedAcpiPath = ConvertTo-EscapedXmlText $AcpiPath
+    $escapedPciPath = ConvertTo-EscapedXmlText $selectedPciPath
     $fragmentPath = [System.IO.Path]::ChangeExtension($fullOutputPath, '.DeviceProperties.plist')
     $fragment = @"
 <?xml version="1.0" encoding="UTF-8"?>
